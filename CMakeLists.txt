@@ -52,6 +52,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/timer.c
     Core/Src/oled.c
     Core/Src/font5x7.c
+    Core/Src/graph.c
 )
 
 # Add include paths

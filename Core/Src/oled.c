@@ -1,5 +1,6 @@
 #include "oled.h"
 #include "main.h"
+#include <stdlib.h>
 #include <string.h>
 
 extern I2C_HandleTypeDef hi2c1;
@@ -120,5 +121,84 @@ void Oled_DrawString(int32_t x, int32_t y, const char *text)
     {
         Oled_DrawChar(x, y, *text++);
         x += 6;
+    }
+}
+
+void Oled_DrawLine(int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint8_t on)
+{
+    int32_t deltaX = abs(x1 - x0);
+    int32_t deltaY = -abs(y1 - y0);
+    int32_t stepX = x0 < x1 ? 1 : -1;
+    int32_t stepY = y0 < y1 ? 1 : -1;
+    int32_t error = deltaX + deltaY;
+
+    for (;;)
+    {
+        Oled_DrawPixel(x0, y0, on);
+        if (x0 == x1 && y0 == y1)
+            break;
+
+        int32_t doubleError = 2 * error;
+        if (doubleError >= deltaY)
+        {
+            error += deltaY;
+            x0 += stepX;
+        }
+        if (doubleError <= deltaX)
+        {
+            error += deltaX;
+            y0 += stepY;
+        }
+    }
+}
+
+void Oled_DrawCircle(int32_t centerX, int32_t centerY, int32_t radius, uint8_t on)
+{
+    int32_t x = radius;
+    int32_t y = 0;
+    int32_t error = 1 - radius;
+
+    // One octant is computed; the other seven are mirrors of it.
+    while (x >= y)
+    {
+        Oled_DrawPixel(centerX + x, centerY + y, on);
+        Oled_DrawPixel(centerX - x, centerY + y, on);
+        Oled_DrawPixel(centerX + x, centerY - y, on);
+        Oled_DrawPixel(centerX - x, centerY - y, on);
+        Oled_DrawPixel(centerX + y, centerY + x, on);
+        Oled_DrawPixel(centerX - y, centerY + x, on);
+        Oled_DrawPixel(centerX + y, centerY - x, on);
+        Oled_DrawPixel(centerX - y, centerY - x, on);
+
+        y++;
+        if (error <= 0)
+        {
+            error += 2 * y + 1;
+        }
+        else
+        {
+            x--;
+            error += 2 * (y - x) + 1;
+        }
+    }
+}
+
+void Oled_DrawCharScaled(int32_t x, int32_t y, char c, int32_t scale)
+{
+    const uint8_t *glyph = &font5x7[(uint8_t)c * 5];
+    for (int32_t column = 0; column < 5; column++)
+    {
+        uint8_t bits = glyph[column];
+        for (int32_t row = 0; row < 8; row++)
+            Oled_FillRect(x + column * scale, y + row * scale, scale, scale, bits & (1 << row));
+    }
+}
+
+void Oled_DrawStringScaled(int32_t x, int32_t y, const char *text, int32_t scale)
+{
+    while (*text)
+    {
+        Oled_DrawCharScaled(x, y, *text++, scale);
+        x += 6 * scale;
     }
 }
