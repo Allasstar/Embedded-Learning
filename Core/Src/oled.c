@@ -78,10 +78,9 @@ void HAL_I2C_MemTxCpltCallback(I2C_HandleTypeDef *hi2c)
         busy = 0;
 }
 
-void HAL_I2C_ErrorCallback(I2C_HandleTypeDef *hi2c)
+void Oled_OnI2cError(void)
 {
-    if (hi2c->Instance == I2C1)
-        busy = 0;
+    busy = 0;
 }
 
 void Oled_DrawPixel(int32_t x, int32_t y, uint8_t on)

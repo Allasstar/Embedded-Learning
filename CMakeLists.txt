@@ -53,6 +53,10 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/oled.c
     Core/Src/font5x7.c
     Core/Src/graph.c
+    Core/Src/mpu6050.c
+    Core/Src/tilt.c
+    Core/Src/accel.c
+    Core/Src/i2c_events.c
 )
 
 # Add include paths
@@ -74,4 +78,5 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
 
     # Add user defined libraries
+    m
 )

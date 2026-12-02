@@ -1,148 +1,127 @@
 #include "app.h"
+#include "accel.h"
 #include "blue_button.h"
-#include "graph.h"
 #include "log.h"
 #include "main.h"
+#include "mpu6050.h"
 #include "oled.h"
+#include "tilt.h"
 #include "timer.h"
 
-#define LED_COUNT (sizeof(ledPins) / sizeof(ledPins[0]))
+#define SCREEN_COUNT 2
+#define CENTER_X 64
+#define CENTER_Y 32
+#define PIXELS_PER_DEGREE 1.5f
+#define RING_RADIUS 8
+#define BUBBLE_HALF 3
 
-#define BALL_SIZE 4
-#define BALL_AREA_TOP 24
-#define SCREEN_COUNT 3
-#define GRAPH_MAX 4095
+static Timer sampleTimer = {.periodMs = 10};
+static Timer drawTimer = {.periodMs = 100};
+static Timer logTimer = {.periodMs = 200};
 
-static const uint16_t ledPins[] = {LD4_Pin, LD3_Pin, LD5_Pin, LD6_Pin};
-static uint8_t ledIndex = 0;
-static Timer blinkTimer = {.periodMs = 1000, .activeMs = 500};
-static Timer frameTimer = {.periodMs = 33};
-static Timer measureTimer = {.periodMs = 1000};
-
+static Tilt tilt;
+static uint32_t lastSampleTick;
 static uint8_t screen = 0;
+static bool accelPresent;
 
-static int32_t ballX = 10;
-static int32_t ballY = BALL_AREA_TOP + 5;
-static int32_t ballVelocityX = 2;
-static int32_t ballVelocityY = 1;
-
-static void WriteLedPin(uint8_t index, GPIO_PinState pinState);
-static void MoveBall(void);
+static int32_t Clamp(int32_t value, int32_t low, int32_t high);
 static void DrawFrame(void);
-static void DrawDashboardScreen(uint32_t now);
-static void DrawShapesScreen(uint32_t now);
-static void DrawGraphScreen(uint32_t now);
+static void DrawBubbleScreen(void);
+static void DrawCompareScreen(void);
 
 void App_Start(void)
 {
     LOG("App started\n");
 
-    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-    DWT->CYCCNT = 0;
-    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
-
+    // The gyro calibration reads over blocking I2C, so it must finish before Oled_Init starts the first DMA frame.
+    Mpu_Init();
+    LOG("Keep the board still...\n");
+    Mpu_CalibrateGyro();
+    accelPresent = Accel_Init();
     Oled_Init();
+
+    lastSampleTick = HAL_GetTick();
 }
 
 void App_Update(void)
 {
     if (BlueButton_WasPressed())
-    {
-        ledIndex = (ledIndex + 1) % LED_COUNT;
         screen = (screen + 1) % SCREEN_COUNT;
-        LOG("ledIndex = %d, screen = %d\n", ledIndex, screen);
 
-        for (uint8_t i = 0; i < LED_COUNT; i++)
-        {
-            WriteLedPin(i, GPIO_PIN_RESET);
-        }
+    MpuData sample;
+    if (Mpu_PollSample(&sample))
+    {
+        uint32_t now = HAL_GetTick();
+        Tilt_Update(&tilt, &sample, (now - lastSampleTick) / 1000.0f);
+        lastSampleTick = now;
     }
 
-    if (Timer_IsActive(&blinkTimer))
-    {
-        WriteLedPin(ledIndex, GPIO_PIN_SET);
-    }
-    else
-    {
-        WriteLedPin(ledIndex, GPIO_PIN_RESET);
-    }
+    // The OLED frame and the MPU read are both DMA transfers on I2C1: each one starts only when the bus is idle.
+    // Checking busy first leaves the timer unconsumed, so the work runs as soon as the bus frees up.
+    if (!Oled_IsBusy() && !Mpu_IsBusy() && Timer_Fired(&sampleTimer))
+        Mpu_StartRead();
 
-    // Busy check first: while busy, the timer isn't consumed, so the frame is drawn as soon as the transfer ends.
-    if (!Oled_IsBusy() && Timer_Fired(&frameTimer))
-    {
-        MoveBall();
+    if (!Oled_IsBusy() && !Mpu_IsBusy() && Timer_Fired(&drawTimer))
         DrawFrame();
-    }
 }
 
-static void WriteLedPin(uint8_t index, GPIO_PinState pinState)
+static int32_t Clamp(int32_t value, int32_t low, int32_t high)
 {
-    HAL_GPIO_WritePin(GPIOD, ledPins[index], pinState);
-}
-
-static void MoveBall(void)
-{
-    ballX += ballVelocityX;
-    ballY += ballVelocityY;
-
-    if (ballX <= 0 || ballX >= OLED_WIDTH - BALL_SIZE)
-        ballVelocityX = -ballVelocityX;
-    if (ballY <= BALL_AREA_TOP || ballY >= OLED_HEIGHT - BALL_SIZE)
-        ballVelocityY = -ballVelocityY;
+    if (value < low)
+        return low;
+    if (value > high)
+        return high;
+    return value;
 }
 
 static void DrawFrame(void)
 {
-    uint32_t now = HAL_GetTick();
-
     Oled_Clear();
-    switch (screen)
-    {
-    case 0:
-        DrawDashboardScreen(now);
-        break;
-    case 1:
-        DrawShapesScreen(now);
-        break;
-    default:
-        DrawGraphScreen(now);
-        break;
-    }
-
-    uint32_t updateStart = DWT->CYCCNT;
+    if (screen == 0)
+        DrawBubbleScreen();
+    else
+        DrawCompareScreen();
     Oled_Update();
-    uint32_t updateUs = (DWT->CYCCNT - updateStart) / (SystemCoreClock / 1000000);
 
-    if (Timer_Fired(&measureTimer))
-        LOG("Oled_Update: %lu us\n", updateUs);
+    if (Timer_Fired(&logTimer))
+        LOG("roll %ld pitch %ld\n", (int32_t)tilt.roll, (int32_t)tilt.pitch);
 }
 
-static void DrawDashboardScreen(uint32_t now)
+static void DrawBubbleScreen(void)
+{
+    int32_t x = Clamp(CENTER_X + (int32_t)(tilt.roll * PIXELS_PER_DEGREE), BUBBLE_HALF + 1, OLED_WIDTH - BUBBLE_HALF - 2);
+    int32_t y = Clamp(CENTER_Y + (int32_t)(tilt.pitch * PIXELS_PER_DEGREE), BUBBLE_HALF + 1, OLED_HEIGHT - BUBBLE_HALF - 2);
+
+    char text[16];
+    snprintf(text, sizeof(text), "R %ld P %ld", (int32_t)tilt.roll, (int32_t)tilt.pitch);
+
+    Oled_DrawLine(0, CENTER_Y, OLED_WIDTH - 1, CENTER_Y, 1);
+    Oled_DrawLine(CENTER_X, 0, CENTER_X, OLED_HEIGHT - 1, 1);
+    Oled_DrawCircle(CENTER_X, CENTER_Y, RING_RADIUS, 1);
+    Oled_FillRect(x - BUBBLE_HALF, y - BUBBLE_HALF, 2 * BUBBLE_HALF + 1, 2 * BUBBLE_HALF + 1, 1);
+    Oled_DrawString(0, 0, text);
+}
+
+static void DrawCompareScreen(void)
 {
     char text[22];
 
-    snprintf(text, sizeof(text), "Up %lus", now / 1000);
+    snprintf(text, sizeof(text), "MPU6050 R %ld P %ld", (int32_t)tilt.roll, (int32_t)tilt.pitch);
     Oled_DrawString(0, 0, text);
-    Oled_FillRect(0, 12, (now % 5000) * OLED_WIDTH / 5000, 8, 1);
-    Oled_FillRect(ballX, ballY, BALL_SIZE, BALL_SIZE, 1);
-}
 
-static void DrawShapesScreen(uint32_t now)
-{
-    Oled_DrawStringScaled(0, 0, "Shapes", 2);
-    Oled_DrawLine(0, 20, 60, 63, 1);
-    Oled_DrawLine(0, 63, 60, 20, 1);
-    Oled_DrawLine(0, 20, 60, 20, 1);
-    Oled_DrawCircle(96, 44, 4 + (now / 100) % 16, 1);
-}
+    if (!accelPresent)
+    {
+        Oled_DrawString(0, 16, Accel_Name());
+        return;
+    }
 
-static void DrawGraphScreen(uint32_t now)
-{
-    // Triangle wave standing in for an ADC reading (lesson 08 potentiometer): swap this line for the real sample.
-    uint32_t phase = (now / 2) % 8192;
-    Graph_Push(phase < 4096 ? phase : 8191 - phase);
+    float ax, ay, az, roll, pitch;
+    Accel_Read(&ax, &ay, &az);
+    Tilt_FromAccel(ax, ay, az, &roll, &pitch);
 
-    Oled_DrawString(0, 0, "Graph");
-    Oled_DrawLine(0, 11, OLED_WIDTH - 1, 11, 1);
-    Graph_Draw(12, OLED_HEIGHT - 12, GRAPH_MAX);
+    snprintf(text, sizeof(text), "%s R %ld P %ld", Accel_Name(), (int32_t)roll, (int32_t)pitch);
+    Oled_DrawString(0, 16, text);
+
+    snprintf(text, sizeof(text), "mg %ld %ld %ld", (int32_t)(ax * 1000), (int32_t)(ay * 1000), (int32_t)(az * 1000));
+    Oled_DrawString(0, 32, text);
 }
