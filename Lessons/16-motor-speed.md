@@ -114,9 +114,9 @@ void Motor_Set(int32_t speed)
 `speed` is −1000..+1000 (per mille), independent of the timer settings.
 
 ### Step 2: Sweep the speed
-No potentiometer is needed: let the blue button step the motor through presets, and ramp slowly to find the dead band. In `App_Update()`, on each rising edge of the blue button (already detected in `app.c`), call `Motor_NextPreset()`, which cycles `0, 500, 1000, 0, -500, -1000`.
+No potentiometer is needed: let the blue button step the motor through presets, and ramp slowly to find the dead band. In `App_Update()`, each blue button press (`BlueButton_WasPressed()`) calls `NextMode()`, which cycles `0, 500, 1000, 0, -500, -1000, ramp`.
 
-For the **dead band**, add a mode that raises `speed` by 5 every 50 ms from 0 and `LOG`s it. Note the value where the motor *starts* turning, then ramp down and note where it *stops*. Typically ~300–400 to start, lower to keep turning. That gap is static vs dynamic friction. Write your numbers down.
+For the **dead band**, the ramp mode raises `speed` by 5 every 50 ms from 0 up to 1000, then back down to 0, and the 100 ms log line shows it. Note the value where the motor *starts* turning, then ramp down and note where it *stops*. Typically ~300–400 to start, lower to keep turning. That gap is static vs dynamic friction. Write your numbers down.
 
 ### Step 3: Count pulses (method A)
 Each slot passing the sensor = one rising edge = one interrupt.
