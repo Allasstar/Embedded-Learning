@@ -50,6 +50,11 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     Core/Src/button.c
     Core/Src/blue_button.c
     Core/Src/timer.c
+    Core/Src/ds1302.c
+    Core/Src/encoder.c
+    Core/Src/oled.c
+    Core/Src/font5x7.c
+    Core/Src/plant.c
 )
 
 # Add include paths

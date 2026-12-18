@@ -52,7 +52,7 @@ B-IB is tied to GND: the pump only needs one direction, so it's on/off from one 
 3. **System Core → SYS → Debug**: *Serial Wire*. That frees PB3 (it was assigned to SWO trace, which you don't use).
 4. **TIM2**: Combined Channels → **Encoder Mode**. Pins become PA15 (CH1) and PB3 (CH2). Parameters: Encoder Mode *TI1 and TI2*, Period `65535`, Input Filter `10` for both channels.
 5. **PC11** → `GPIO_Input`, label `ENC_SW`, **Pull-up**.
-6. **PC5** → `ADC1_IN15`. **Analog → ADC1**: IN15 ticked, Resolution *12 bits*, Scan *Disabled*, Continuous *Disabled*, Rank 1 → Channel 15, Sampling Time *480 Cycles*. *Why:* one slow, polled reading every 10 s is plenty; the long sampling time gives a stable value for a high-impedance sensor.
+6. **PC5** → `ADC1_IN15`. **Analog → ADC1**: IN15 ticked, Resolution *12 bits*, Scan *Disabled*, Continuous *Disabled*, Rank 1 → Channel 15, Sampling Time *480 Cycles*. *Why:* one slow, polled reading every 10 s is plenty; the long sampling time gives a stable value for a high-impedance sensor. Also tick **IN9** (PB1) for the optional water level module, but leave it out of the rank list: the code switches the single rank between IN15 and IN9 with `HAL_ADC_ConfigChannel()` before each reading, so ticking it only makes CubeMX set PB1 to analog mode.
 7. **Connectivity → I2C1** (already enabled on PB6/PB9 for the on-board audio chip): change Speed Mode to **Fast Mode**, 400000 Hz. *Why:* a full OLED frame takes ~93 ms at 100 kHz but ~25 ms at 400 kHz. The audio chip is rated for 100 kHz, but it ignores the bus while it's held in reset, which is how this project leaves it.
 8. Generate.
 
