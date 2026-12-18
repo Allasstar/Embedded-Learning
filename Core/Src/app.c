@@ -2,45 +2,30 @@
 #include "blue_button.h"
 #include "log.h"
 #include "main.h"
-#include "timer.h"
+#include "motor.h"
+#include "speed_control.h"
 
-#define LED_COUNT (sizeof(ledPins) / sizeof(ledPins[0]))
+#define TARGET_LOW_RPM 60.0f
+#define TARGET_HIGH_RPM 140.0f
 
-static const uint16_t ledPins[] = {LD4_Pin, LD3_Pin, LD5_Pin, LD6_Pin};
-static uint8_t ledIndex = 0;
-static Timer blinkTimer = { .periodMs = 1000, .activeMs = 500 };
-
-static void WriteLedPin(uint8_t index, GPIO_PinState pinState);
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+    if (GPIO_Pin == SPEED_Pin)
+        Motor_OnPulse();
+}
 
 void App_Start(void)
 {
+    Motor_Init();
+    SpeedControl_Init();
     LOG("App started\n");
+    LOG("tick,target,rpm,output\n");
 }
 
 void App_Update(void)
 {
     if (BlueButton_WasPressed())
-    {
-        ledIndex = (ledIndex + 1) % LED_COUNT;
-        LOG("ledIndex = %d\n", ledIndex);
+        targetRpm = (targetRpm == TARGET_LOW_RPM) ? TARGET_HIGH_RPM : TARGET_LOW_RPM;
 
-        for (uint8_t i = 0; i < LED_COUNT; i++)
-        {
-            WriteLedPin(i, GPIO_PIN_RESET);
-        }
-    }
-
-    if (Timer_IsActive(&blinkTimer))
-    {
-        WriteLedPin(ledIndex, GPIO_PIN_SET);
-    }
-    else
-    {
-        WriteLedPin(ledIndex, GPIO_PIN_RESET);
-    }
-}
-
-static void WriteLedPin(uint8_t index, GPIO_PinState pinState)
-{
-    HAL_GPIO_WritePin(GPIOD, ledPins[index], pinState);
+    SpeedControl_Update();
 }
